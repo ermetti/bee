@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="pt-br">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Abelha Nerd — Demo com API pública</title>
+<style>
+  :root{
+    --bee-size: 190px;
+    --accent: #fbbf24;    /* mel */
+    --accent-dark:#b45309;/* mel escuro */
+    --ink: #111827;       /* preto-acinzentado */
+    --sky1:#f8fafc; --sky2:#eef2ff;
+    --glass: rgba(255,255,255,.78);
+    --shadow: 0 12px 36px rgba(0,0,0,.18);
+    --z: 9999;
+  }
+  html,body{height:100%;margin:0;background:radial-gradient(1200px 700px at 70% -10%,#ffffff 0%, var(--sky2) 40%, var(--sky1) 100%);}
+  *{box-sizing:border-box;font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial}
+
+  /* --- Abelha --- */
+  .bee-wrap{
+    position:fixed; left:24px; top:24px; width:var(--bee-size); height:var(--bee-size);
+    cursor:grab; user-select:none; touch-action:none; z-index:var(--z);
+    animation: float 9s ease-in-out infinite;
+    filter: drop-shadow(0 10px 18px rgba(0,0,0,.18));
+  }
+  .bee-wrap.dragging{cursor:grabbing; animation:none}
+  .bee{width:100%;height:100%}
+
+  /* brilha levinho */
+  .glow{ filter: drop-shadow(0 0 8px rgba(251,191,36,.45)); }
+
+  /* asas batendo quando "flying" */
+  .bee-wrap.flying .wingL{ animation: flapL .26s ease-in-out infinite alternate; }
+  .bee-wrap.flying .wingR{ animation: flapR .26s ease-in-out infinite alternate; }
+  @keyframes flapL{ from{ transform: rotate(16deg)} to{ transform: rotate(-22deg)} }
+  @keyframes flapR{ from{ transform: rotate(-16deg)} to{ transform: rotate(22deg)} }
+
+  /* voo ocioso */
+  @keyframes float{
+    0%  { transform:translate(0,0) rotate(-3deg) }
+    25% { transform:translate(8vw,-1.8vh) rotate(3deg) }
+    50% { transform:translate(0,-3.2vh) rotate(-2deg) }
+    75% { transform:translate(-6.5vw,1.2vh) rotate(2deg) }
+    100%{ transform:translate(0,0) rotate(-3deg) }
+  }
+
+  /* UI */
+  .badge{
+    position:absolute; top:-10px; right:-10px; background:#111827;color:#fff;border-radius:999px;
+    width:28px;height:28px;display:grid;place-items:center;font-size:14px;box-shadow:var(--shadow);cursor:pointer
+  }
+  .gear{left:-10px; right:auto; bottom:-10px; top:auto}
+  .bubble{
+    position:absolute; left:calc(100% + 12px); top:0; width:min(72vw,540px);
+    background:var(--glass); backdrop-filter: blur(10px);
+    border:1px solid #e5e7eb; border-radius:16px; box-shadow:var(--shadow); padding:12px;
+  }
+  .bubble:before{
+    content:""; position:absolute; left:-10px; top:26px; width:0;height:0;
+    border-top:10px solid transparent; border-bottom:10px solid transparent; border-right:10px solid #e5e7eb;
+  }
+  .panel{
+    position:fixed; right:16px; bottom:16px; background:var(--glass); backdrop-filter: blur(10px);
+    border:1px solid #e5e7eb; border-radius:16px; box-shadow:var(--shadow); padding:12px; max-width:560px;
+  }
+  .btn{display:inline-flex; align-items:center; gap:8px; padding:.6rem .9rem; border-radius:12px; border:1px solid #e5e7eb;background:white; cursor:pointer; font-weight:600;}
+  .btn.primary{ background:var(--ink); color:#fff; border-color:#000;}
+  .btn:disabled{opacity:.6; cursor:not-allowed}
+  .row{display:flex; gap:8px; margin-top:8px}
+  .grow{flex:1}
+  textarea{width:100%; min-height:90px; resize:vertical; padding:10px; border:1px solid #e5e7eb; border-radius:12px; background:#fff}
+  .out{white-space:pre-wrap; line-height:1.45; background:#fff; border:1px solid #e5e7eb; border-radius:12px; padding:10px; max-height:260px; overflow:auto}
+  .toolbar{display:flex; gap:8px; align-items:center; justify-content:space-between; margin-bottom:8px}
+  .tag{font-size:12px; padding:.2rem .5rem; border:1px solid #e5e7eb; border-radius:999px; background:#fff; color:#111827}
+  .tiny{font-size:12px; color:#6b7280}
+  .hidden{display:none}
+  .kbd{font:600 12px/1 ui-monospace,SFMono-Regular,Menlo,monospace; background:#111827; color:#fff; padding:.15rem .35rem; border-radius:6px}
+  label.toggle{display:flex; align-items:center; gap:8px; font-size:14px}
+  input[type="checkbox"]{transform:scale(1.1)}
+
+  @media (prefers-reduced-motion: reduce){
+    .bee-wrap{animation:none}
+    .bee-wrap.flying .wingL,.bee-wrap.flying .wingR{animation:none}
+  }
+</style>
+</head>
+<body>
+
+<!-- ABELHA COMPLETA -->
+<div class="bee-wrap flying" id="beeWrap" aria-label="Assistente Abelha">
+  <div class="badge" id="openChat" title="Abrir chat">💬</div>
+  <div class="badge gear" id="openCfg" title="Configurações">⚙️</div>
+
+  <!-- SVG com mais detalhes/gradientes -->
+  <svg class="bee glow" viewBox="0 0 260 240" aria-hidden="true">
+    <!-- sombra no chão -->
+    <ellipse cx="130" cy="220" rx="58" ry="12" fill="rgba(0,0,0,.15)"/>
+
+    <!-- defs -->
+    <defs>
+      <linearGradient id="abdomenGrad" x1="0" x2="1">
+        <stop offset="0%"  stop-color="#fde68a"/>
+        <stop offset="100%" stop-color="#facc15"/>
+      </linearGradient>
+      <linearGradient id="wingGrad" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#ffffff" stop-opacity=".85"/>
+        <stop offset="100%" stop-color="#c7e8ff" stop-opacity=".7"/>
+      </linearGradient>
+      <linearGradient id="stripeSheen" x1="0" x2="1">
+        <stop offset="0%" stop-color="#0b1020"/>
+        <stop offset="100%" stop-color="#1f2937"/>
+      </linearGradient>
+    </defs>
+
+    <!-- asas -->
+    <g class="wingL" style="transform-origin:90px 78px">
+      <path d="M52 78c0-24 30-38 56-28 20 7 28 23 24 35-5 14-30 20-52 14-17-5-28-12-28-21z"
+            fill="url(#wingGrad)" stroke="#93c5fd" stroke-width="3" opacity=".95"/>
+      <path d="M80 60c14 4 30 20 32 32" stroke="#bae6fd" stroke-width="2" fill="none" opacity=".8"/>
+    </g>
+    <g class="wingR" style="transform-origin:170px 78px">
+      <path d="M208 78c0-24-30-38-56-28-20 7-28 23-24 35 5 14 30 20 52 14 17-5 28-12 28-21z"
+            fill="url(#wingGrad)" stroke="#93c5fd" stroke-width="3" opacity=".95"/>
+      <path d="M180 60c-14 4-30 20-32 32" stroke="#bae6fd" stroke-width="2" fill="none" opacity=".8"/>
+    </g>
+
+    <!-- corpo (abdômen) -->
+    <ellipse cx="130" cy="130" rx="92" ry="68" fill="url(#abdomenGrad)" stroke="#111827" stroke-width="5"/>
+    <!-- listras -->
+    <rect x="42"  y="98"  width="176" height="18" fill="url(#stripeSheen)" opacity=".95"/>
+    <rect x="42"  y="126" width="176" height="18" fill="url(#stripeSheen)" opacity=".95"/>
+    <rect x="42"  y="154" width="176" height="18" fill="url(#stripeSheen)" opacity=".95"/>
+
+    <!-- tórax + cabeça (um pouco maior/fofinho) -->
+    <circle cx="130" cy="92" r="40" fill="url(#abdomenGrad)" stroke="#111827" stroke-width="5"/>
+
+    <!-- ferrão -->
+    <polygon points="208,130 246,130 208,150" fill="#111827"/>
+
+    <!-- antenas -->
+    <path d="M112 58 C92 32, 72 24, 58 20" stroke="#111827" stroke-width="5" fill="none" stroke-linecap="round"/>
+    <path d="M148 58 C168 32, 188 24, 202 20" stroke="#111827" stroke-width="5" fill="none" stroke-linecap="round"/>
+
+    <!-- óculos quadrados -->
+    <rect x="98"  y="74" width="36" height="24" rx="4" fill="#111827"/>
+    <rect x="146" y="74" width="36" height="24" rx="4" fill="#111827"/>
+    <rect x="134" y="80" width="12" height="6" fill="#111827"/>
+
+    <!-- olhos -->
+    <circle cx="116" cy="86" r="9" fill="#fff"/>
+    <circle cx="164" cy="86" r="9" fill="#fff"/>
+    <!-- pupilas (seguem cursor) -->
+    <circle id="pupilL" cx="116" cy="86" r="4" fill="#111827"/>
+    <circle id="pupilR" cx="164" cy="86" r="4" fill="#111827"/>
+
+    <!-- boca -->
+    <path d="M118 106 Q130 114 142 106" stroke="#111827" stroke-width="4" fill="none" stroke-linecap="round"/>
+
+    <!-- perninhas (6) -->
+    <g stroke="#111827" stroke-width="5" stroke-linecap="round" fill="none" opacity=".95">
+      <path d="M78 162 C60 180, 50 190, 42 198"/>
+      <path d="M98 166 C80 184, 70 194, 64 202"/>
+      <path d="M118 168 C102 188, 94 198, 88 206"/>
+      <path d="M182 162 C200 180, 210 190, 218 198"/>
+      <path d="M162 166 C180 184, 190 194, 196 202"/>
+      <path d="M142 168 C158 188, 166 198, 172 206"/>
+    </g>
+  </svg>
+
+  <!-- balão do chat -->
+  <div class="bubble hidden" id="chatBubble" role="dialog" aria-modal="false">
+    <div class="toolbar">
+      <div style="display:flex; gap:8px; align-items:center">
+        <strong>Abelha nerd</strong>
+        <span class="tag" id="modeTag">Modo teste (frases)</span>
+      </div>
+      <button class="btn" id="closeChat" title="Fechar">✖</button>
+    </div>
+    <div class="out tiny" id="systemLine">
+      Dica: <span class="kbd">Ctrl</span>+<span class="kbd">Enter</span> envia • Em teste, a resposta vem de <code>quotable.io</code>
+    </div>
+    <div class="out" id="output" style="margin-top:8px"></div>
+    <div class="row">
+      <textarea id="prompt" placeholder="Faça uma pergunta… (em teste, vou responder com uma citação aleatória)"></textarea>
+    </div>
+    <div class="row">
+      <button class="btn primary" id="sendBtn">Enviar</button>
+    </div>
+  </div>
+</div>
+
+<!-- painel de configuração -->
+<div class="panel hidden" id="cfgPanel">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+    <strong>Configurações</strong>
+    <button class="btn" id="closeCfg">Fechar</button>
+  </div>
+
+  <label class="toggle" title="Sem chave, uso a API pública de frases">
+    <input type="checkbox" id="testMode" checked>
+    Usar <strong>Modo teste</strong> (API pública — sem chave)
+  </label>
+
+  <div id="openaiCfg" class="hidden" style="margin-top:10px">
+    <label for="apiKey">OpenAI API Key</label>
+    <input id="apiKey" type="password" placeholder="sk-..." style="width:100%;padding:.65rem;border:1px solid #e5e7eb;border-radius:12px;margin:6px 0 10px;background:#fff" />
+    <div class="tiny">A chave fica somente no seu <em>localStorage</em>.</div>
+    <div class="row" style="margin-top:10px">
+      <button class="btn primary" id="saveKey">Salvar</button>
+      <button class="btn" id="clearKey">Limpar</button>
+    </div>
+  </div>
+
+  <div class="tiny" style="margin-top:10px">
+    Para produção, recomendo usar um <strong>proxy backend</strong> para proteger a sua chave da OpenAI.
+  </div>
+</div>
+
+<script>
+(()=> {
+  // ---------- DOM
+  const beeWrap = document.getElementById('beeWrap');
+  const chatBubble = document.getElementById('chatBubble');
+  const openChat = document.getElementById('openChat');
+  const closeChat = document.getElementById('closeChat');
+  const promptEl = document.getElementById('prompt');
+  const outputEl = document.getElementById('output');
+  const sendBtn = document.getElementById('sendBtn');
+  const pupilL = document.getElementById('pupilL');
+  const pupilR = document.getElementById('pupilR');
+  const openCfg = document.getElementById('openCfg');
+  const cfgPanel = document.getElementById('cfgPanel');
+  const closeCfg = document.getElementById('closeCfg');
+  const testModeEl = document.getElementById('testMode');
+  const openaiCfg = document.getElementById('openaiCfg');
+  const apiKeyInput = document.getElementById('apiKey');
+  const saveKeyBtn = document.getElementById('saveKey');
+  const clearKeyBtn = document.getElementById('clearKey');
+  const modeTag = document.getElementById('modeTag');
+
+  // ---------- Storage simples
+  const storage = {
+    get key(){ return localStorage.getItem('openai_api_key') || '' },
+    set key(v){ localStorage.setItem('openai_api_key', v || '') },
+    get test(){ return localStorage.getItem('bee_test_mode') !== '0' },
+    set test(v){ localStorage.setItem('bee_test_mode', v ? '1' : '0') },
+  };
+  apiKeyInput.value = storage.key;
+  testModeEl.checked = storage.test;
+
+  const updateModeUI = ()=>{
+    const test = testModeEl.checked;
+    storage.test = test;
+    openaiCfg.classList.toggle('hidden', test);
+    modeTag.textContent = test ? 'Modo teste (frases)' : 'OpenAI';
+    if (test) {
+      promptEl.placeholder = 'Pergunte algo… (responderei com uma citação aleatória para teste)';
+    } else {
+      promptEl.placeholder = 'Pergunte algo… (usarei sua OpenAI API Key)';
+    }
+  };
+  updateModeUI();
+  testModeEl.addEventListener('change', updateModeUI);
+
+  // ---------- Pupilas seguem o cursor
+  function eyeFollow(ev){
+    const r = beeWrap.getBoundingClientRect();
+    // mapeia coordenadas do viewBox (260x240) para a tela
+    const map = (x,y)=>({ cx: r.left + (x/260)*r.width, cy: r.top + (y/240)*r.height });
+    const L = map(116,86), R = map(164,86);
+    const limit = 4;
+    const move = (anchor, el, baseX)=> {
+      const dx = ev.clientX - anchor.cx, dy = ev.clientY - anchor.cy;
+      const len = Math.hypot(dx,dy) || 1, ux = dx/len, uy = dy/len;
+      el.setAttribute('cx', baseX + ux*limit);
+      el.setAttribute('cy', 86 + uy*limit);
+    };
+    move(L, pupilL, 116);
+    move(R, pupilR, 164);
+  }
+  window.addEventListener('mousemove', eyeFollow, {passive:true});
+
+  // ---------- Drag com asas batendo
+  let dragging=false, offX=0, offY=0;
+  function startDrag(x,y){
+    const r = beeWrap.getBoundingClientRect();
+    offX = x - r.left; offY = y - r.top;
+    dragging = true;
+    beeWrap.classList.add('dragging','flying');
+  }
+  function onMove(x,y){
+    if(!dragging) return;
+    const nx = Math.max(0, Math.min(window.innerWidth - beeWrap.offsetWidth,  x - offX));
+    const ny = Math.max(0, Math.min(window.innerHeight- beeWrap.offsetHeight, y - offY));
+    beeWrap.style.left = nx + 'px';
+    beeWrap.style.top  = ny + 'px';
+  }
+  function endDrag(){ dragging=false; beeWrap.classList.remove('dragging'); }
+  beeWrap.addEventListener('mousedown', e=>{
+    if (e.target.closest('.badge') || e.target.closest('.bubble')) return;
+    startDrag(e.clientX, e.clientY);
+  });
+  window.addEventListener('mousemove', e=> onMove(e.clientX, e.clientY));
+  window.addEventListener('mouseup', endDrag);
+  beeWrap.addEventListener('touchstart', e=>{
+    const t = e.touches[0]; if(!t) return;
+    if (e.target.closest('.badge') || e.target.closest('.bubble')) return;
+    startDrag(t.clientX,t.clientY);
+  }, {passive:true});
+  window.addEventListener('touchmove', e=>{
+    const t = e.touches[0]; if(!t) return;
+    onMove(t.clientX,t.clientY);
+  }, {passive:true});
+  window.addEventListener('touchend', endDrag);
+
+  // ---------- Chat
+  const openChatUI = ()=>{
+    chatBubble.classList.remove('hidden');
+    // Reposiciona se estourar a direita
+    const b = chatBubble.getBoundingClientRect();
+    if (b.right > window.innerWidth) {
+      chatBubble.style.left = 'auto';
+      chatBubble.style.right = 'calc(100% + 12px)';
+      chatBubble.style.transform = 'scaleX(-1)';
+      chatBubble.style.direction = 'rtl';
+    } else {
+      chatBubble.style.left = 'calc(100% + 12px)';
+      chatBubble.style.right = 'auto';
+      chatBubble.style.transform = 'none';
+      chatBubble.style.direction = 'ltr';
+    }
+    promptEl.focus();
+  };
+  openChat.addEventListener('click', openChatUI);
+  closeChat.addEventListener('click', ()=> chatBubble.classList.add('hidden'));
+
+  // ---------- Config
+  openCfg.addEventListener('click', ()=> cfgPanel.classList.remove('hidden'));
+  closeCfg.addEventListener('click', ()=> cfgPanel.classList.add('hidden'));
+  saveKeyBtn?.addEventListener('click', ()=>{ localStorage.setItem('openai_api_key', apiKeyInput.value.trim()); alert('API key salva.'); });
+  clearKeyBtn?.addEventListener('click', ()=>{ localStorage.removeItem('openai_api_key'); apiKeyInput.value=''; alert('API key limpa.'); });
+
+  function setBusy(b){ sendBtn.disabled=b; sendBtn.textContent = b ? "Gerando..." : "Enviar"; }
+  function append(txt){ outputEl.textContent = (outputEl.textContent ? outputEl.textContent + "\n\n" : "") + txt; outputEl.scrollTop = outputEl.scrollHeight; }
+
+  // ---------- Chamadas de "IA"
+  //async function callTestAPI(){
+  //  const res = await fetch("https://api.quotable.io/random");
+  //  if (!res.ok) throw new Error("Falha ao buscar frase de teste");
+  //  const data = await res.json();
+  //  return `"${data.content}" — ${data.author}`;
+  //}
+
+  async function callTestAPI(){
+    const res = await fetch("https://api.adviceslip.com/advice");
+    if (!res.ok) throw new Error("Falha ao buscar conselho");
+    const data = await res.json();
+    return `💡 Conselho: ${data.slip.advice}`;
+  }
+
+  async function callOpenAI(prompt){
+    const key = localStorage.getItem('openai_api_key') || '';
+    if (!key) throw new Error('Defina sua OpenAI API key no ⚙️ ou use o modo teste.');
+    const body = {
+      model: "gpt-4.1-mini",
+      input: [
+        { role: "system", content: "Você é uma abelha assistente simpática e objetiva. Responda em pt-BR salvo pedido contrário." },
+        { role: "user", content: prompt }
+      ]
+    };
+    const res = await fetch("https://api.openai.com/v1/responses", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + key },
+      body: JSON.stringify(body)
+    });
+    if (!res.ok){
+      const txt = await res.text().catch(()=> "");
+      throw new Error(`Erro da OpenAI (${res.status}): ${txt || res.statusText}`);
+    }
+    const data = await res.json();
+    return data.output_text || "[Sem conteúdo]";
+  }
+
+  async function onSend(){
+    const p = promptEl.value.trim();
+    if (!p) return;
+    setBusy(true);
+    append("🐝 Você: " + p);
+    try{
+      const text = storage.test ? await callTestAPI() : await callOpenAI(p);
+      append((storage.test ? "📝 Citação: " : "🤖 ChatGPT: ") + text);
+      promptEl.value = "";
+    }catch(err){
+      append("⚠️ " + (err?.message || String(err)));
+    }finally{
+      setBusy(false);
+    }
+  }
+  sendBtn.addEventListener('click', onSend);
+  promptEl.addEventListener('keydown', e=>{ if ((e.ctrlKey||e.metaKey) && e.key === 'Enter') onSend(); });
+
+  // ---------- Garantir na viewport ao redimensionar
+  window.addEventListener('resize', ()=>{
+    const r = beeWrap.getBoundingClientRect();
+    beeWrap.style.left = Math.max(0, Math.min(r.left, window.innerWidth - r.width - 8)) + 'px';
+    beeWrap.style.top  = Math.max(0, Math.min(r.top,  window.innerHeight- r.height- 8)) + 'px';
+  });
+
+  // já começa "voando"
+  beeWrap.classList.add('flying');
+})();
+</script>
+</body>
+</html>
